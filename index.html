@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOID RUNNER — Neon Survival</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#080d18;color:#e7f4ff;display:grid;place-items:center;padding:20px}
+main{width:min(900px,100%)}
+h1{font-size:clamp(2rem,7vw,4rem);letter-spacing:.16em;color:#70f6ff;text-align:center;margin:0}
+.sub{text-align:center;color:#91a9c3;letter-spacing:.22em;font-size:.75rem;margin:0 0 18px}
+.stats{display:flex;gap:9px;margin-bottom:12px}
+.stat{background:#101c2c;border:1px solid #293c51;border-radius:10px;padding:9px 12px;flex:1;min-width:0}
+.stat small{display:block;font-size:10px;color:#91a9c3;letter-spacing:.12em}
+.stat strong{font-size:20px;font-variant-numeric:tabular-nums}
+.cyan{color:#65f4ff}
+.stage{position:relative;overflow:hidden;border:1px solid #26334a;border-radius:14px;background:#050914;touch-action:none}
+canvas{display:block;width:100%;height:auto;aspect-ratio:3/2}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;background:linear-gradient(180deg,#05091455,#050914dd)}
+.overlay h2{font-size:clamp(30px,7vw,56px);font-weight:900;letter-spacing:.12em;color:#70f6ff;text-shadow:0 0 22px #16cde9;margin:0}
+.overlay p{font-size:13px;color:#c0d3e8;max-width:320px;line-height:1.6}
+button{border:1px solid #39dce8;border-radius:9px;padding:11px 20px;background:#0c2635;color:#aafaff;font-weight:800;letter-spacing:.08em;cursor:pointer}
+button:active{transform:scale(.97);background:#14516a}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+.hint{font-size:11px;color:#91a9c3;line-height:1.6}
+#pause{border-color:#64748b;color:#cbd5e1}
+@media(max-width:520px){.stats{gap:5px}.stat{padding:7px}.stat strong{font-size:16px}.stat small{font-size:8px}.controls{flex-wrap:wrap}.hint{flex:1}}
+</style>
+</head>
+<body>
+<main>
+<h1>VOID RUNNER</h1>
+<p class="sub">NEON ARCADE · SURVIVAL PROTOCOL 001</p>
+<div class="stats">
+ <div class="stat"><small>SCORE</small><strong id="score" class="cyan">0000</strong></div>
+ <div class="stat"><small>ENERGY CORES</small><strong id="cores">0</strong></div>
+ <div class="stat"><small>BEST RUN</small><strong id="best">0</strong></div>
+ <div class="stat"><small>LEVEL</small><strong id="level">1</strong></div>
+</div>
+<div class="stage">
+ <canvas id="game" width="900" height="600" aria-label="Void Runner game arena"></canvas>
+ <div class="overlay" id="overlay">
+  <div style="font-size:12px;letter-spacing:.35em;color:#91a9c3;margin-bottom:13px">SECTOR 07 · UNKNOWN SPACE</div>
+  <h2 id="title">VOID<br>RUNNER</h2>
+  <p id="message">The universe doesn't care if you survive. Prove it wrong.</p>
+  <button id="start">INITIALIZE RUN ↗</button>
+  <p style="font-size:11px;margin-top:15px;color:#829ab5">DODGE · COLLECT · SURVIVE</p>
+ </div>
+</div>
+<div class="controls">
+ <div class="hint">⌨ WASD / ARROW KEYS<br>SPACE = DASH · P = PAUSE</div>
+ <button id="dash">⚡ DASH</button>
+ <button id="pause">Ⅱ PAUSE</button>
+</div>
+<p class="hint" style="text-align:center;margin-top:10px">On mobile: drag your finger to steer. Tap DASH to escape danger.</p>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d'),W=900,H=600;
+let state='menu',player,rocks=[],cores=[],particles=[],stars=[],score=0,collected=0,level=1,elapsed=0,last=0,spawn=0,coreSpawn=0,dashCooldown=0,invuln=0,keys={},pointer=null,high=0;
+try{high=Number(localStorage.getItem('voidRunnerBest')||0)}catch(e){}
+$('best').textContent=high;
+const rand=(a,b)=>Math.random()*(b-a)+a;
+stars=Array.from({length:110},()=>({x:rand(0,W),y:rand(0,H),s:rand(.5,2),a:rand(.2,.9)}));
+function stats(){$('score').textContent=String(Math.floor(score)).padStart(4,'0');$('cores').textContent=collected;$('level').textContent=level}
+function burst(x,y,color,n=12){for(let i=0;i<n;i++){let a=rand(0,Math.PI*2),v=rand(40,220);particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:rand(.3,.8),max:.8,color,r:rand(1,3)})}}
+function reset(){player={x:W/2,y:H/2,r:13,vx:0,vy:0};rocks=[];cores=[];particles=[];score=0;collected=0;level=1;elapsed=0;spawn=0;coreSpawn=0;dashCooldown=0;invuln=0;stats()}
+function spawnRock(){let side=Math.floor(rand(0,4)),x=side===0?-30:side===1?W+30:rand(0,W),y=side===2?-30:side===3?H+30:rand(0,H),dx=player.x-x,dy=player.y-y,d=Math.hypot(dx,dy)||1,v=rand(75,115)+level*10;rocks.push({x,y,vx:dx/d*v,vy:dy/d*v,r:rand(13,28)+level*.6,rot:rand(0,6),spin:rand(-2,2),shape:Array.from({length:9},()=>rand(.75,1.25))})}
+function spawnCore(){cores.push({x:rand(40,W-40),y:rand(40,H-40),r:9,phase:rand(0,6)})}
+function start(){reset();state='playing';$('overlay').style.display='none';last=performance.now()}
+function finish(){state='over';let s=Math.floor(score);if(s>high){high=s;try{localStorage.setItem('voidRunnerBest',high)}catch(e){}$('best').textContent=high}$('title').innerHTML='RUN<br>ENDED';$('message').textContent=`You survived for ${Math.floor(elapsed)} seconds and collected ${collected} energy cores. Final score: ${s}.`;$('start').textContent='TRY AGAIN ↗';$('overlay').style.display='flex'}
+function pause(){if(state==='playing'){state='paused';$('title').textContent='PAUSED';$('message').textContent='The void is waiting. Take your time.';$('start').textContent='RESUME RUN ↗';$('overlay').style.display='flex'}else if(state==='paused'){state='playing';$('overlay').style.display='none';last=performance.now()}}
+function doDash(){if(state!=='playing'||dashCooldown>0)return;let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);if(pointer){dx=pointer.x-player.x;dy=pointer.y-player.y}let d=Math.hypot(dx,dy)||1;player.vx+=dx/d*480;player.vy+=dy/d*480;dashCooldown=2.5;invuln=.38;burst(player.x,player.y,'#5af5ff',20)}
+$('start').addEventListener('click',()=>state==='paused'?pause():start());$('pause').addEventListener('click',pause);$('dash').addEventListener('click',doDash);
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.key===' '&&!e.repeat)doDash();if(e.key.toLowerCase()==='p')pause();if(e.key==='Enter'&&(state==='menu'||state==='over'))start()});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+function pos(e){let b=canvas.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width*W,y:(e.clientY-b.top)/b.height*H}}
+canvas.addEventListener('pointerdown',e=>{pointer=pos(e);canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(e.buttons)pointer=pos(e)});canvas.addEventListener('pointerup',()=>pointer=null);canvas.addEventListener('pointercancel',()=>pointer=null);
+function draw(){
+ ctx.fillStyle='#050914';ctx.fillRect(0,0,W,H);
+ for(let s of stars){ctx.globalAlpha=s.a;ctx.fillStyle='#9bb9df';ctx.fillRect(s.x,s.y,s.s,s.s)}ctx.globalAlpha=1;
+ ctx.strokeStyle='#172b41';ctx.lineWidth=1;for(let x=0;x<W;x+=60){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=60){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ for(let r of rocks){ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.rot);ctx.beginPath();for(let i=0;i<r.shape.length;i++){let a=i/r.shape.length*Math.PI*2,rr=r.r*r.shape[i];if(i===0)ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);else ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr)}ctx.closePath();ctx.fillStyle='#28364b';ctx.strokeStyle='#ff668c';ctx.lineWidth=2;ctx.shadowColor='#ff426d';ctx.shadowBlur=12;ctx.fill();ctx.stroke();ctx.restore()}
+ for(let q of cores){let pulse=1+Math.sin(q.phase)*.15;ctx.save();ctx.translate(q.x,q.y);ctx.scale(pulse,pulse);ctx.rotate(Math.PI/4);ctx.fillStyle='#5ffaff';ctx.shadowColor='#32eafa';ctx.shadowBlur=22;ctx.fillRect(-7,-7,14,14);ctx.restore()}
+ for(let p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+ if(player){ctx.save();ctx.translate(player.x,player.y);ctx.rotate(Math.atan2(player.vy,player.vx||1)+Math.PI/2);ctx.shadowColor='#5ffaff';ctx.shadowBlur=22;ctx.fillStyle=invuln>0?'#fff':'#64eaff';ctx.beginPath();ctx.moveTo(0,-19);ctx.lineTo(13,14);ctx.lineTo(0,8);ctx.lineTo(-13,14);ctx.closePath();ctx.fill();ctx.fillStyle='#122b42';ctx.beginPath();ctx.arc(0,-3,4,0,Math.PI*2);ctx.fill();ctx.restore();if(invuln>0){ctx.strokeStyle='#75faff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(player.x,player.y,25,0,Math.PI*2);ctx.stroke()}}
+}
+function update(dt){
+ if(state!=='playing')return;elapsed+=dt;score+=dt*(10+level*2);level=1+Math.floor(elapsed/18);spawn-=dt;coreSpawn-=dt;dashCooldown=Math.max(0,dashCooldown-dt);invuln=Math.max(0,invuln-dt);
+ if(spawn<=0){spawn=Math.max(.3,1.2-level*.07);spawnRock()}if(coreSpawn<=0){coreSpawn=rand(4,7);spawnCore()}
+ let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);
+ if(pointer){dx=pointer.x-player.x;dy=pointer.y-player.y;let d=Math.hypot(dx,dy);if(d>8){dx/=d;dy/=d}else{dx=0;dy=0}}else{let d=Math.hypot(dx,dy)||1;dx/=d;dy/=d}
+ player.vx+=(dx*340-player.vx)*Math.min(1,dt*5);player.vy+=(dy*340-player.vy)*Math.min(1,dt*5);player.x=Math.max(17,Math.min(W-17,player.x+player.vx*dt));player.y=Math.max(17,Math.min(H-17,player.y+player.vy*dt));
+ for(let r of rocks){r.x+=r.vx*dt;r.y+=r.vy*dt;r.rot+=r.spin*dt;if(Math.hypot(r.x-player.x,r.y-player.y)<r.r+player.r&&invuln<=0){burst(player.x,player.y,'#ff668c',25);finish();return}}
+ rocks=rocks.filter(r=>r.x>-90&&r.x<W+90&&r.y>-90&&r.y<H+90);
+ for(let q of cores){q.phase+=dt*4;if(Math.hypot(q.x-player.x,q.y-player.y)<q.r+player.r+4){q.got=true;collected++;score+=100;burst(q.x,q.y,'#5ffaff',14)}}cores=cores.filter(q=>!q.got);
+ for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.98;p.vy*=.98;p.life-=dt}particles=particles.filter(p=>p.life>0);stats()
+}
+function loop(t){let dt=Math.min((t-last)/1000||0,.035);last=t;if(state==='playing')update(dt);draw();requestAnimationFrame(loop)}
+last=performance.now();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
